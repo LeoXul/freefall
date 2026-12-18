@@ -885,3 +885,54 @@ def test_open_a_new_safari_tab_reaches_a_dry_run_action_on_fixture_app(codex):
         f"\nDONE CHECK: {len(cmds)} dry-run command(s) {[c['line'] for c in cmds]}, "
         f"{len(safety)} safety check(s) allow, final state {final['state']}"
     )
+
+
+def test_stopping_a_hanging_codex_turn_interrupts_codex_and_publishes_stopped(codex):
+    """Stop (Esc twice) while Codex is mid-turn sends turn/interrupt and marks the task stopped."""
+    cfg = Config(provider="chatgpt:", decider="local", codex_bin=codex.exe, data_dir=str(codex.home / "data"))
+    codex.mode("hang")
+
+    async def run():
+        hub = Hub(cfg)
+        events = []
+        try:
+            with TemporaryDirectory(dir="/tmp") as tmp:
+                async with (
+                    unix_serve(hub.websocket, tmp + "/ws"),
+                    unix_connect(tmp + "/ws", uri="ws://localhost/v1/session") as ws,
+                ):
+                    await send(
+                        ws,
+                        "session.create",
+                        mode="background",
+                        modes=["dry-run", "background"],
+                    )
+                    await ws.send(jpeg_frame())
+                    await send(ws, "input.text.append", text="find the settings button")
+                    async with asyncio.timeout(10):
+                        while True:
+                            ev = json.loads(await ws.recv())
+                            events.append(ev)
+                            if ev["type"] == "computer.label.updated" and ev["data"].get("label") == "Thinking":
+                                break
+                            if ev["type"] == "error":
+                                raise AssertionError(ev["data"])
+                    async with asyncio.timeout(5):
+                        while not any(e.get("in", {}).get("method") == "turn/start" for e in codex.entries()):
+                            await asyncio.sleep(0.02)
+                    await send(ws, "computer.input.nack", scope="escape", cmd_ids=[], released=[])
+                    async with asyncio.timeout(5):
+                        while True:
+                            ev = json.loads(await ws.recv())
+                            events.append(ev)
+                            if ev["type"] == "task.updated" and ev["data"].get("state") == "stopped":
+                                break
+                    await asyncio.sleep(0.1)
+        finally:
+            await chatgpt.close_all()
+        return events
+
+    events = asyncio.run(run())
+    states = [e["data"]["state"] for e in events if e["type"] == "task.updated"]
+    assert states == ["active", "stopped"]
+    assert any(e.get("in", {}).get("method") == "turn/interrupt" for e in codex.entries())

@@ -1,4 +1,5 @@
 import Foundation
+@testable import FreefallClient
 import FreefallCore
 import Testing
 @testable import FreefallApp
@@ -95,4 +96,66 @@ private func step(_ id: String, _ line: String) -> Step {
     }
     #expect(!tasks.contains { $0.id == "stale" })
     #expect(tasks.contains { $0.title == "B" && $0.state == "active" })
+}
+
+@Test func markStoppedFinishesOnlyTheNamedSessionOrAllWhenNil() {
+    let start = Date(timeIntervalSince1970: 1000)
+    let end = Date(timeIntervalSince1970: 2000)
+    var tasks = [
+        TaskRecord(id: "a1", run: "s_a/1", title: "A active", state: "active", started: start, mode: "background"),
+        TaskRecord(id: "a2", run: "s_a/2", title: "A queued", state: "queued", started: start, mode: "background"),
+        TaskRecord(id: "a3", run: "s_a/3", title: "A done", state: "done", started: start, ended: start.addingTimeInterval(5), mode: "background"),
+        TaskRecord(id: "b1", run: "s_b/1", title: "B active", state: "active", started: start, mode: "background"),
+        TaskRecord(id: "legacy", run: nil, title: "Legacy active", state: "active", started: start, mode: "background"),
+    ]
+    #expect(TaskBook.markStopped(session: "s_a", in: &tasks, now: end))
+    #expect(tasks[0].state == "stopped" && tasks[0].ended == end)
+    #expect(tasks[1].state == "stopped" && tasks[1].ended == end)
+    #expect(tasks[2].state == "done" && tasks[2].ended == start.addingTimeInterval(5))
+    #expect(tasks[3].state == "active" && tasks[3].ended == nil)
+    #expect(tasks[4].state == "active" && tasks[4].ended == nil)
+    #expect(!TaskBook.markStopped(session: "s_a", in: &tasks, now: end))
+
+    #expect(TaskBook.markStopped(session: nil, in: &tasks, now: end))
+    #expect(tasks[3].state == "stopped" && tasks[3].ended == end)
+    #expect(tasks[4].state == "stopped" && tasks[4].ended == end)
+}
+
+@MainActor
+@Test func appStateIgnoresStaleActiveRecordsAndStopsSessionTasksOnDisconnect() throws {
+    let suite = "ai.freefall.app.taskbook-current-tests"
+    let store = try #require(UserDefaults(suiteName: suite))
+    store.removePersistentDomain(forName: suite)
+    defer { store.removePersistentDomain(forName: suite) }
+
+    let state = AppState(store: store)
+    var saved: [[TaskRecord]] = []
+    state.saveHistory = { tasks, _ in saved.append(tasks) }
+
+    let start = Date(timeIntervalSince1970: 1000)
+    state.tasks = [
+        TaskRecord(id: "stale1", run: "s_old/1", title: "Old active", state: "active", started: start, mode: "background"),
+        TaskRecord(id: "stale2", run: nil, title: "Legacy active", state: "active", started: start, mode: "background"),
+    ]
+    state.status = .connected
+    state.brainSession = "s_now"
+    // Stale active records from earlier sessions never show as current.
+    #expect(state.current == nil)
+    #expect(state.recent.map(\.id) == ["stale1", "stale2"])
+
+    state.taskUpdated(TaskUpdated(taskID: "1", state: "active", title: "Current task"))
+    #expect(state.current?.title == "Current task")
+    #expect(state.current?.run == "s_now/1")
+    #expect(state.recent.map(\.id) == ["stale1", "stale2"])
+
+    // Disconnecting before task.updated("stopped") arrives marks the session's active task stopped.
+    let s = ClientSession(config: SessionConfig())
+    state.session = s
+    state.wire(s)
+    s.events.disconnected("The network connection was lost.")
+    #expect(state.brainSession == nil)
+    #expect(state.current == nil)
+    let stopped = try #require(state.tasks.first { $0.run == "s_now/1" })
+    #expect(stopped.state == "stopped" && stopped.ended != nil)
+    #expect(saved.last?.first { $0.run == "s_now/1" }?.state == "stopped")
 }

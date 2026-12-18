@@ -105,6 +105,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         state.shortcutsChanged = { [weak self] in self?.registerShortcuts() }
         registerShortcuts()
         state.recordStatus()  // what `freefall-client doctor` reports for this app, not for a terminal
+        state.saveCleanedHistoryIfNeeded()
         // Look for a signed-in Codex CLI up front, so a user on the Demo model
         // or without a key is offered the ChatGPT plan without opening Settings.
         // A provider the user never chose is the first model that works here
@@ -321,6 +322,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     func applicationWillTerminate(_ n: Notification) {
         state.session?.close()
+        state.finishSessionTasks()
         state.cancelChatGPTSignIn?()  // a `codex login` still waiting stops with the app
         state.brain.stop()  // only stops a brain this app started
         SecureFieldMask.restoreManualAccessibility()  // Electron apps and browsers go back as they were

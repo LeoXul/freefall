@@ -101,6 +101,22 @@ enum TaskBook {
         return tasks.firstIndex { $0.state == "active" && ($0.run?.hasPrefix(prefix) ?? false) }
     }
 
+    /// Marks unfinished tasks ("active" or "queued") as "stopped".
+    /// Pass a session id to finish only that session's runs, or nil to finish
+    /// every stale unfinished record loaded from disk on launch.
+    @discardableResult
+    static func markStopped(session: String?, in tasks: inout [TaskRecord], now: Date = Date()) -> Bool {
+        let prefix = session.map { run(session: $0, task: "") }
+        var changed = false
+        for i in tasks.indices where tasks[i].state == "active" || tasks[i].state == "queued" {
+            if let prefix, !(tasks[i].run?.hasPrefix(prefix) ?? false) { continue }
+            tasks[i].state = "stopped"
+            tasks[i].ended = tasks[i].ended ?? now
+            changed = true
+        }
+        return changed
+    }
+
     /// Records a finished command as a step of the active task, matching
     /// command ids within that record only.
     static func record(_ step: Step, session: String?, in tasks: inout [TaskRecord]) {
@@ -155,6 +171,7 @@ final class AppState: ObservableObject {
             if mode != oldValue, let active = session {
                 active.close()
                 session = nil
+                finishSessionTasks()
                 status = .off
                 cancelFirstLook("已切换模式，任务已停止。")
                 // Live sends no request that would reconnect: without a new
@@ -454,6 +471,9 @@ final class AppState: ObservableObject {
     var confirmStarted: [String: Date] = [:]
     /// The brain session task and command ids belong to (set on connect).
     var brainSession: String?
+    /// Persists task history; replaced in tests so no file is written.
+    var saveHistory: ([TaskRecord], String?) -> Void = { HistoryStore.save($0, session: $1) }
+    private var staleHistoryCleaned = false
 
     /// `store`: where settings persist (default: `AppState.store`, read once here).
     init(store: UserDefaults = AppState.store, memory: MemoryStore = MemoryStore(),
@@ -534,6 +554,7 @@ final class AppState: ObservableObject {
         voiceRate = d.object(forKey: "voiceRate") as? Double ?? 0.5
         pointerTolerance = PointerTolerance(rawValue: d.string(forKey: "pointerTolerance") ?? "") ?? .standard
         tasks = HistoryStore.load()
+        staleHistoryCleaned = TaskBook.markStopped(session: nil, in: &tasks)
         // Before the set existed a plain flag was stored. An old `true`
         // counts as accepted for the current recipients (Live off): turning
         // Live on, or a new company, asks again.
@@ -743,8 +764,15 @@ final class AppState: ObservableObject {
         return "使用 \(p.name) 需要密钥。请前往「设置」>「模型」粘贴密钥。"
     }
 
-    var current: TaskRecord? { tasks.first { $0.state == "active" } }
-    var recent: [TaskRecord] { Array(tasks.filter { $0.state != "active" }.prefix(3)) }
+    var current: TaskRecord? {
+        guard status == .connected, let brainSession,
+              let i = TaskBook.activeIndex(session: brainSession, in: tasks) else { return nil }
+        return tasks[i]
+    }
+    var recent: [TaskRecord] {
+        let activeID = current?.id
+        return Array(tasks.filter { $0.id != activeID }.prefix(3))
+    }
 
     // MARK: - Session
 
@@ -758,6 +786,7 @@ final class AppState: ObservableObject {
         connectionAttempt = attempt
         session?.close()
         session = nil
+        finishSessionTasks()
         brainReportsVoiceLocal = nil  // the next brain says for itself
         brainReportsSpecs = []
         brainReportsDecider = nil
@@ -907,6 +936,7 @@ final class AppState: ObservableObject {
     func openSession(at url: URL) {
         session?.close()
         session = nil
+        finishSessionTasks()
         var cfg = SessionConfig()
         if let own = brain.ownerConnection(for: url) {
             // Only the brain this app started, at the address it bound.
@@ -978,6 +1008,7 @@ final class AppState: ObservableObject {
             guard self.disclosureAccepted else {
                 s.close()
                 self.session = nil
+                self.finishSessionTasks()
                 self.status = .off
                 if self.live { self.endLive(notify: false) }
                 self.needsDisclosure = true
@@ -1003,6 +1034,7 @@ final class AppState: ObservableObject {
         s.events.disconnected = { [weak self, weak s] why in
             // A session we closed on purpose (reconnect, demo) reports late; ignore it.
             guard let self, let s, self.session === s else { return }
+            self.finishSessionTasks()
             // Only a connection that was up, or a retry, recovers by itself:
             // a session refused before it opened (Drive without Input
             // Monitoring) would only fail again.
@@ -1160,6 +1192,7 @@ final class AppState: ObservableObject {
         pendingText.removeAll()
         session?.close()
         session = nil
+        finishSessionTasks()
         status = .off
         // No Demo brain stays behind before the consent; after it, the next
         // connect restarts the brain with the chosen model anyway.
@@ -1507,6 +1540,23 @@ final class AppState: ObservableObject {
 
     // MARK: - Task bookkeeping
 
+    /// Persists cleanup of any stale active records found in history.json at launch.
+    func saveCleanedHistoryIfNeeded() {
+        guard staleHistoryCleaned else { return }
+        staleHistoryCleaned = false
+        saveHistory(tasks, nil)
+    }
+
+    /// Marks unfinished tasks of the ended brain session as stopped so they
+    /// never remain "active" in memory or history.json after a close, drop, or quit.
+    func finishSessionTasks(now: Date = Date()) {
+        guard let sid = brainSession else { return }
+        brainSession = nil
+        if TaskBook.markStopped(session: sid, in: &tasks, now: now) {
+            saveHistory(tasks, nil)
+        }
+    }
+
     func taskUpdated(_ t: TaskUpdated) {
         TaskBook.update(t, session: brainSession, mode: effectiveMode.rawValue, in: &tasks)
         // Task ids restart with each brain session; this set is cleared on connect.
@@ -1514,7 +1564,7 @@ final class AppState: ObservableObject {
            rememberedTaskIDs.insert(t.task_id).inserted {
             remember(task: t.title)
         }
-        HistoryStore.save(tasks, session: brainSession)
+        saveHistory(tasks, brainSession)
         demoProgress(t)
     }
 
@@ -1532,7 +1582,7 @@ final class AppState: ObservableObject {
         tasks[i].steps[j].act = c.disp
         tasks[i].steps[j].app = c.app
         tasks[i].steps[j].check = c.fb
-        HistoryStore.save(tasks, session: brainSession)
+        saveHistory(tasks, brainSession)
     }
 }
 

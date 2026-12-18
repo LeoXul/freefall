@@ -42,7 +42,7 @@ import Testing
         #expect(Disclosure.notesRecipient(provider: "Demo", model: nil, localBaseURL: nil) == nil)
         #expect(Disclosure.notesRecipient(provider: "Local", model: nil, localBaseURL: "http://127.0.0.1:11434/v1") == nil)
         #expect(Disclosure.notesRecipient(provider: "Local", model: nil, localBaseURL: "http://gpu-box.lan:11434/v1")
-            == "位于 gpu-box.lan 的 Ollama 服务器")
+            == "the Ollama server at gpu-box.lan")
         #expect(Disclosure.appNotesLine(recipient: "OpenAI").contains("发送至 OpenAI"))
         #expect(Disclosure.appNotesLine(recipient: nil).contains("备注保留在本机"))
     }

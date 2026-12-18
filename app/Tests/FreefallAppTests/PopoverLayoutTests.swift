@@ -19,6 +19,7 @@ import Testing
     state.keyIsSaved = { _ in true }
     state.chatgptSignIn = .missing
     state.status = .connected
+    state.brainSession = "test"
     state.tasks = []
     let limit: CGFloat = 937  // CommandBox.maxHeight on a 1920x1080 display with the Dock
     let host = PopoverView(state: state, maximumHeight: limit).makeController()
@@ -55,7 +56,7 @@ import Testing
 
     let idle = try await settle(overflow: false)
     #expect(idle.width == 360 && idle.height < limit)
-    var task = TaskRecord(id: "1", title: "Test", state: "active", started: Date(), mode: "background")
+    var task = TaskRecord(id: "1", run: "test/1", title: "Test", state: "active", started: Date(), mode: "background")
     task.steps = (1...60).map { Step(id: String($0), line: "test", text: "Step \($0)", status: .done) }
     state.tasks = [task]
     let tall = try await settle(overflow: true)

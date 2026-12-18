@@ -35,7 +35,7 @@ import Testing
             == ["OpenAI"])
         #expect(Disclosure.recipients(provider: "Local", liveProvider: "gemini-live:x", openAIKey: false,
                                       localBaseURL: "http://gpu-box.lan:11434/v1", voiceLocal: true)
-            == ["位于 gpu-box.lan 的 Ollama 服务器"])
+            == ["the Ollama server at gpu-box.lan"])
         // Consent: what was accepted with local voice covers the same set; once the
         // brain no longer reports local voice and Live is on, its company is new and asked for.
         var consent = Disclosure.Consent()
@@ -192,7 +192,7 @@ import Testing
         }
         let remote = Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false,
                                            localBaseURL: "https://gpu-box.example.net/v1")
-        #expect(remote == ["位于 gpu-box.example.net 的 Ollama 服务器"])
+        #expect(remote == ["the Ollama server at gpu-box.example.net"])
         #expect(Disclosure.firstRun(recipients: remote).contains("发送至 位于 gpu-box.example.net 的 Ollama 服务器。"))
         #expect(!Disclosure.firstRun(recipients: remote).contains("此 Mac"))
         #expect(Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false,
@@ -294,7 +294,7 @@ import Testing
         #expect(r([Disclosure.unknownSpeechSpec]) == ["an unknown speech-to-text service"])
         #expect(r(["nemotron"]).isEmpty)  // its default address is this Mac
         #expect(r(["nemotron"], baseURL: { _ in "http://127.0.0.1:8000/v1" }).isEmpty)
-        #expect(r(["nemotron"], baseURL: { _ in "http://gpu-box.lan:8000/v1" }) == ["位于 gpu-box.lan 的 Nemotron 服务器"])
+        #expect(r(["nemotron"], baseURL: { _ in "http://gpu-box.lan:8000/v1" }) == ["the Nemotron server at gpu-box.lan"])
         #expect(r(["openai:gpt-6-luna"], openAIKey: true) == ["OpenAI"])  // named once
         // The same names as the app's own settings, so a brain the app started asks nothing new.
         #expect(Disclosure.recipients(provider: "OpenRouter", model: "google/gemini-3.1-flash-lite", liveProvider: nil,
@@ -303,7 +303,7 @@ import Testing
         #expect(Disclosure.recipients(provider: "Local", liveProvider: nil, openAIKey: false,
                                       localBaseURL: "http://gpu-box.lan:11434",
                                       brainSpecs: ["ollama:qwen2.5vl:7b"], baseURL: { _ in "http://gpu-box.lan:11434" })
-            == ["位于 gpu-box.lan 的 Ollama 服务器"])
+            == ["the Ollama server at gpu-box.lan"])
     }
 
     @Test func geminiDeciderNamesGoogle() {
