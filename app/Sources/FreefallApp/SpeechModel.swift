@@ -8,6 +8,23 @@ import SwiftUI
 /// The states live in `SpeechInstall` (FreefallCore), which is tested.
 /// Used by Settings > Voice and by the Voice step of onboarding.
 final class SpeechModels: ObservableObject {
+    // Display only. Keep the speech-model command's output intact.
+    static func errorText(_ reason: String) -> String {
+        if reason.hasPrefix("The downloaded file "), reason.hasSuffix(" is not the expected one. Try again.") {
+            let name = reason.dropFirst("The downloaded file ".count).dropLast(" is not the expected one. Try again.".count)
+            return "下载的文件 \(name) 未通过验证，请重试。"
+        }
+        if reason.hasPrefix("Download failed (") {
+            return "下载失败，请检查网络连接后重试。"
+        }
+        for (prefix, label) in [("Cannot create the speech model folder: ", "无法创建语音模型文件夹"),
+                                ("Cannot save the speech model: ", "无法保存语音模型"),
+                                ("Cannot remove the speech model: ", "无法移除语音模型")] where reason.hasPrefix(prefix) {
+            return "\(label)：\(reason.dropFirst(prefix.count))"
+        }
+        return reason
+    }
+
     @Published private(set) var flow = SpeechInstall()
     @Published var available = true
     @Published var needsRuntime = false  // this brain has no local-stt extra: nothing to download into
@@ -119,25 +136,25 @@ struct SpeechRecognitionSection: View {
     @StateObject private var models = SpeechModels()
 
     var body: some View {
-        Section(header: FormHeader("Speech recognition")) {
-            Picker("Understand speech with", selection: $state.speechModel) {
-                Text("Cloud").tag("")
+        Section(header: FormHeader("语音识别")) {
+            Picker("识别方式", selection: $state.speechModel) {
+                Text("云端").tag("")
                 ForEach(LocalSpeechModel.all.filter { models.state($0.id) == .ready || $0.id == state.speechModel }) {
-                    Text($0.name + " (on this Mac)").tag($0.id)
+                    Text($0.name + "（本机）").tag($0.id)
                 }
             }
             Text(note).font(T.callout).foregroundStyle(P.ink2)
         }
         .onAppear { models.refresh() }
-        Section(header: FormHeader("Models on this Mac")) {
+        Section(header: FormHeader("本机模型")) {
             if models.available {
                 if models.needsRuntime {
-                    Text("On-device speech is not part of this brain. Freefall.dmg includes it; for a source install with Python 3.12 or 3.13, run in the Freefall folder: make app")
+                    Text("此推理服务未包含本机语音识别。Freefall.dmg 已包含此功能。如使用 Python 3.12 或 3.13 从源码安装，请在 Freefall 目录运行 make app。")
                         .font(T.callout).foregroundStyle(P.ink2)
                 }
                 ForEach(LocalSpeechModel.all) { row($0) }
             } else {
-                Text("On-device speech needs Python 3.12 or 3.13. Install Python 3.13, delete the .venv folder in the Freefall folder, then run: make app")
+                Text("本机语音识别需要 Python 3.12 或 3.13。请安装 Python 3.13，删除 Freefall 目录下的 .venv 文件夹，然后运行 make app。")
                     .font(T.callout).foregroundStyle(P.ink2)
             }
         }
@@ -152,15 +169,15 @@ struct SpeechRecognitionSection: View {
                 switch models.state(m.id) {
                 case .checking, .unavailable: ProgressView().controlSize(.small)
                 case .missing, .failed:
-                    Button("Download") { models.install(m.id) { state.speechModel = m.id } }
+                    Button("下载") { models.install(m.id) { state.speechModel = m.id } }
                         .disabled(models.working != nil || models.needsRuntime)
                 case .downloading(let p):
                     ProgressView(value: p).frame(width: 110)
                     Text("\(Int(p * 100)) %").font(T.mono.monospacedDigit()).foregroundStyle(P.ink2)
-                    Button("Cancel") { models.cancel() }
+                    Button("取消") { models.cancel() }
                 case .ready:
-                    if state.speechModel == m.id { Text("In use").font(T.caption).foregroundStyle(P.landed) }
-                    Button("Remove") {
+                    if state.speechModel == m.id { Text("使用中").font(T.caption).foregroundStyle(P.landed) }
+                    Button("移除") {
                         if state.speechModel == m.id { state.speechModel = "" }
                         models.remove(m.id)
                     }
@@ -168,14 +185,14 @@ struct SpeechRecognitionSection: View {
                 }
             }
             Text(m.note).font(T.callout).foregroundStyle(P.ink2)
-            if case .failed(let why) = models.state(m.id) { Text(why).font(T.callout).foregroundStyle(.red) }
-            if let why = models.removalErrors[m.id] { Text(why).font(T.callout).foregroundStyle(.red) }
+            if case .failed(let why) = models.state(m.id) { Text(SpeechModels.errorText(why)).font(T.callout).foregroundStyle(.red) }
+            if let why = models.removalErrors[m.id] { Text(SpeechModels.errorText(why)).font(T.callout).foregroundStyle(.red) }
         }
     }
 
     var note: String {
         state.speechModel.isEmpty
-            ? "Your voice goes to a cloud service. Download a model below (from Hugging Face) to transcribe on this Mac instead, with no key."
-            : "Used for the talk keys. Your voice stays on this Mac; the text of what you say still goes to your model. Live mode stays off while a model here is in use, because it streams your voice to its model."
+            ? "录音将发送到云端。也可以从下方下载 Hugging Face 上的模型，在本机转写，无需密钥。"
+            : "用于按住说话。录音保留在本机，转写文字仍会发送给所选模型。实时模式需要持续向模型发送语音，因此使用本机模型时会保持关闭。"
     }
 }

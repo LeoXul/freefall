@@ -99,6 +99,6 @@ import Testing
 }
 
 @Test func demoLineDoesNotPromiseNothingLeavesTheMac() {
-    #expect(OnboardingView.demoLine.hasPrefix("Demo runs on this Mac and never acts."))
-    #expect(!OnboardingView.demoLine.contains("Nothing leaves"))
+    #expect(OnboardingView.demoLine.hasPrefix("演示模型在本机运行，只展示计划和操作位置。"))
+    #expect(!OnboardingView.demoLine.contains("不会向外发送"))
 }

@@ -11,6 +11,7 @@ final class FakeRecognizer: OnDeviceRecognizer {
     var allowed: Bool
     var result: Result<String, Error>
     var heard: [Data] = []
+    var heardLocale: Locale?
 
     init(onDevice: Bool = true, allowed: Bool = true, result: Result<String, Error> = .success("open safari")) {
         self.onDevice = onDevice
@@ -22,6 +23,7 @@ final class FakeRecognizer: OnDeviceRecognizer {
     func authorize() async -> Bool { allowed }
     func transcribe(_ pcm: Data, locale: Locale) async throws -> String {
         heard.append(pcm)
+        heardLocale = locale
         return try result.get()
     }
 }
@@ -68,18 +70,20 @@ final class FakeRecognizer: OnDeviceRecognizer {
     }
 
     @Test func theLocaleIsTheVoiceLanguageElseTheMacs() {
+        #expect(SpeechFallback.locale(voiceLanguage: "zh") == Locale(identifier: "zh-CN"))
         #expect(SpeechFallback.locale(voiceLanguage: "fr").identifier == "fr")
         #expect(SpeechFallback.locale(voiceLanguage: "") == Locale.current)
     }
 
     // MARK: - Through the session
 
-    func session(_ r: FakeRecognizer?) -> (ClientSession, () -> [Envelope], () -> [ErrorEvent]) {
+    func session(_ r: FakeRecognizer?, language: String = "") -> (ClientSession, () -> [Envelope], () -> [ErrorEvent]) {
         var cfg = SessionConfig()
         cfg.mode = .dryRun
         cfg.inputTap = false
         cfg.captureEnabled = false
         cfg.onDeviceSpeech = r
+        cfg.speechLocale = SpeechFallback.locale(voiceLanguage: language)
         let s = ClientSession(config: cfg, overlay: OverlayController())
         var sent: [Envelope] = []
         var errors: [ErrorEvent] = []
@@ -117,6 +121,20 @@ final class FakeRecognizer: OnDeviceRecognizer {
         #expect(r.heard == [PCMChunker.littleEndian([100, -100, 200, 50])])  // the whole recording, once
         #expect(errors().isEmpty)
         #expect(s.talkPCM.isEmpty)  // not kept after use
+    }
+
+    @Test func chineseFallbackKeepsTheTranscriptAndSpokenFlag() async throws {
+        let request = "请打开访达，搜索「会议记录」。"
+        let r = FakeRecognizer(result: .success(request))
+        let (s, sent, errors) = session(r, language: "zh")
+        talk(s)
+        audioError(s, fallback: true)
+        try await waitFor { sent().contains { $0.type == EventType.inputTextAppend } }
+        let text = try #require(sent().last { $0.type == EventType.inputTextAppend })
+        #expect(r.heardLocale == Locale(identifier: "zh-CN"))
+        #expect(text.data["text"]?.string == request)
+        #expect(text.data["spoken"]?.bool == true)
+        #expect(errors().isEmpty && s.talkPCM.isEmpty)
     }
 
     @Test func whenAppleCannotHearItTheBrainsMessageShows() async throws {

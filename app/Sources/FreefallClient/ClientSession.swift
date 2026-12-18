@@ -296,7 +296,7 @@ public final class ClientSession {
             }
             if !t.start() {
                 if config.mode == .drive {
-                    events.disconnected("Drive requires Input Monitoring")
+                    events.disconnected("直接控制需要「输入监控」权限")
                     return
                 }
                 events.log("input tap unavailable; user takeover detection is off")
@@ -367,7 +367,7 @@ public final class ClientSession {
 
     /// How long the brain has to answer session.create.
     var createdTimeout: Double = 10
-    public static let noAnswer = "The brain did not answer in time, so nothing was sent to it."
+    public static let noAnswer = "推理服务未及时响应，未向其发送任何内容。"
 
     /// session.created arrived. The brain the app started must prove it holds
     /// the owner token first; anything else listening on its port gets no
@@ -376,7 +376,7 @@ public final class ClientSession {
         if let expected = expectedBrainProof {
             guard let proof = c.owner_proof, BrainLaunch.proofsMatch(proof, expected) else {
                 events.log("brain did not prove it is the one this app started; closing")
-                overlay?.model.showError("Another program answered as the brain")
+                overlay?.model.showError("其他程序冒充推理服务响应")
                 events.disconnected(Self.unverifiedBrain)
                 close()
                 return false
@@ -392,7 +392,7 @@ public final class ClientSession {
         return true
     }
 
-    public static let unverifiedBrain = "Another program is answering on the brain's port and could not prove it is the brain Freefall started. Nothing was sent to it."
+    public static let unverifiedBrain = "另一程序在推理服务端口响应，无法证明它是 Freefall 启动的服务。未向其发送任何数据。"
 
     /// A capturer for this session. A restart (Private mode retry) continues
     /// the numbering: the brain refuses a frame whose seq is not above the
@@ -419,7 +419,7 @@ public final class ClientSession {
                 self?.events.log(e)
                 if e.contains("target app exited") { self?.capturing = false }
                 if e == ScreenCapturer.needsAccessibility {
-                    self?.overlay?.model.showError("Allow Accessibility to share the screen")
+                    self?.overlay?.model.showError("请允许「辅助功能」以共享屏幕")
                     self?.events.error(ErrorEvent(code: "accessibility", message: e))
                 }
             }
@@ -446,11 +446,11 @@ public final class ClientSession {
         let cause = error as NSError
         let message: String
         if !permitted {
-            message = "Check Screen Recording permission"
+            message = "请检查「屏幕录制」权限"
         } else if cause.domain == "Freefall", cause.code == 2 {
-            message = source.options.targetApp == nil ? "Choose an app to share" : "Show the shared app's window"
+            message = source.options.targetApp == nil ? "请选择要共享的应用" : "请显示所共享应用的窗口"
         } else {
-            message = "Screen capture failed. Try reconnecting."
+            message = "无法截取屏幕，请尝试重新连接。"
         }
         events.log("capture failed: \(cause.domain) (\(cause.code))")
         // Launching any app can trigger a retry in Private mode.
@@ -905,8 +905,8 @@ public final class ClientSession {
             if let l = try? env.payload(LabelUpdated.self) {
                 // The first response can take seconds. A confirmation
                 // is waiting for the user to click or type.
-                planning = l.label == "Thinking" || l.label == "Working"
-                if l.label == "Paused" || l.label == "Listening" {
+                planning = l.label == AgentLabel.thinking.rawValue || l.label == AgentLabel.working.rawValue
+                if l.label == AgentLabel.paused.rawValue || l.label == AgentLabel.listening.rawValue {
                     takeoverPending = false
                     halt(nack: nil)
                 }
@@ -933,7 +933,7 @@ public final class ClientSession {
                 // Blocked, or allowed and then not sent after all (stale target,
                 // repeat guard): no click comes, so the Drop goes back now.
                 if s.outcome == "block" || s.withdrawn == true { overlay?.model.cancelPreview() }
-                if s.outcome == "block" { overlay?.model.showError(s.reason ?? "Blocked for safety") }  // showError fits it in 40
+                if s.outcome == "block" { overlay?.model.showError(s.reason ?? "出于安全考虑已阻止") }  // showError fits it in 40
             }
         case EventType.confirmRequest:
             guard !takeoverPending else { return }
@@ -1335,7 +1335,19 @@ public final class ClientSession {
         // it then shows the error without the name.
         if let note = out.localNote {
             events.log("cmd \(cmd.cmd_id): \(note)")
-            if let o = overlay { o.model.showError(o.visibleToCapture ? "Blocked by another app" : note) }
+            if let o = overlay {
+                let text: String
+                if o.visibleToCapture {
+                    text = "已被其他应用挡住"
+                } else if note == "Blocked by another window" {
+                    text = "已被其他窗口挡住"
+                } else if note.hasPrefix("Blocked by ") {
+                    text = "已被 \(note.dropFirst("Blocked by ".count)) 挡住"
+                } else {
+                    text = note
+                }
+                o.model.showError(text)
+            }
         }
         events.commandDone(cmd, out)
         if !queue.isEmpty {
@@ -1352,7 +1364,7 @@ public final class ClientSession {
         case .killAll:
             halt(nack: .escape)
             stopped = true
-            overlay?.model.set(state: .paused, text: "Stopped")
+            overlay?.model.set(state: .paused, text: "已停止")
         }
     }
 

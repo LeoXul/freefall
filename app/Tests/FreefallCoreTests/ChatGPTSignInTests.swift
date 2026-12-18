@@ -36,14 +36,14 @@ import Testing
 
     @Test func eachWayItCanEndSaysWhatHappened() {
         #expect(ChatGPTPlan.signInFailure(exitCode: 0, timedOut: false, cancelled: false, after: .chatgpt) == nil)
-        #expect(ChatGPTPlan.signInFailure(exitCode: 15, timedOut: false, cancelled: true, after: .signedOut) == "Sign-in cancelled.")
+        #expect(ChatGPTPlan.signInFailure(exitCode: 15, timedOut: false, cancelled: true, after: .signedOut) == "已取消登录。")
         #expect(ChatGPTPlan.signInFailure(exitCode: 15, timedOut: true, cancelled: false, after: .signedOut)?
-            .contains("longer than 3 minutes") == true)
+            .contains("登录超过 3 分钟") == true)
         #expect(ChatGPTPlan.signInFailure(exitCode: 0, timedOut: false, cancelled: false, after: .apiKey)?
-            .contains("still signed in with an API key") == true)
+            .contains("仍处于 API Key 登录状态") == true)
         #expect(ChatGPTPlan.signInFailure(exitCode: 1, timedOut: false, cancelled: false, after: .signedOut)
-            == "Codex could not finish signing in (exit 1). Try again.")
+            == "Codex 未能完成登录（退出码 1），请重试。")
         #expect(ChatGPTPlan.signInFailure(exitCode: 0, timedOut: false, cancelled: false, after: .unknown)?
-            .contains("did not report a ChatGPT sign-in") == true)
+            .contains("未报告 ChatGPT 登录成功") == true)
     }
 }

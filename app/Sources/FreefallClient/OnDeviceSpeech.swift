@@ -36,7 +36,7 @@ public enum SpeechFallback {
     public static let order: [Path] = [.configured, .downloadedLocal, .appleOnDevice, .setUp]
 
     /// Said once per session the first time Apple's speech is used.
-    public static let notice = "Using Apple's on-device speech until your speech setting works (Settings > Voice)."
+    public static let notice = "暂时使用 Apple 本机语音识别，直到你在「设置」>「语音」中选择的识别方式恢复正常。"
 
     /// The most audio kept for the fallback: the brain's own cap (120 s at
     /// 24 kHz PCM16).
@@ -51,7 +51,9 @@ public enum SpeechFallback {
     /// The language to recognize: the one set in Settings > Voice, else the
     /// Mac's own.
     public static func locale(voiceLanguage: String) -> Locale {
-        voiceLanguage.isEmpty ? Locale.current : Locale(identifier: voiceLanguage)
+        if voiceLanguage.isEmpty { return Locale.current }
+        // The brain uses ISO 639-1. Apple recognition also distinguishes regions.
+        return Locale(identifier: voiceLanguage == "zh" ? "zh-CN" : voiceLanguage)
     }
 }
 

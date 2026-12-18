@@ -92,12 +92,12 @@ final class UpdateController: NSObject {
 
     var menuTitle: String {
         switch phase {
-        case .idle: return "Check for Updates…"
-        case .checking: return "Checking for Updates…"
-        case .available(let o): return "Download Freefall \(o.version)…"
-        case .downloading(let o, let pct): return "Downloading Freefall \(o.version)… \(pct)%"
-        case .ready(let o, _): return "Restart to Install Freefall \(o.version)…"
-        case .installing: return "Installing…"
+        case .idle: return "检查更新…"
+        case .checking: return "正在检查更新…"
+        case .available(let o): return "下载 Freefall \(o.version)…"
+        case .downloading(let o, let pct): return "正在下载 Freefall \(o.version)… \(pct)%"
+        case .ready(let o, _): return "重新启动以安装 Freefall \(o.version)…"
+        case .installing: return "正在安装…"
         }
     }
 
@@ -151,11 +151,13 @@ final class UpdateController: NSObject {
         case .notifyOnly:
             if case .available(let o) = outcome {
                 phase = .available(o)
-                state.updateNote = "Freefall \(o.version) is available (you have \(o.current))."
+                state.updateNote = "有新版本 Freefall \(o.version) 可用（当前版本为 \(o.current)）。"
             }
         case .tellUser(let words):
             switch outcome {
-            case .noKey(_, let u): tell(words, releases: u)
+            case .upToDate: tell("Freefall 已是最新版本。", releases: nil)
+            case .noBuild: tell("暂无适用于这台 Mac 的新版本。", releases: nil)
+            case .noKey(_, let u): tell("此版本缺少更新验证密钥。请前往发布页面下载新版本。", releases: u)
             case .failed(_, let u): fail(words, releases: u)
             default: tell(words, releases: nil)
             }
@@ -166,14 +168,14 @@ final class UpdateController: NSObject {
 
     func askToDownload(_ o: UpdateCheck.Offer) {
         state.updateNote = nil
-        let a = alert("Freefall \(o.version) is available (you have \(o.current)). Download?",
-                      "\(ByteCountFormatter.string(fromByteCount: o.asset.size, countStyle: .file)) from GitHub. "
-                      + "Freefall checks its signature before anything is installed.",
-                      buttons: ["Download", "Later", "Release notes"])
+        let a = alert("发现 Freefall \(o.version)（当前版本为 \(o.current)）。要下载吗？",
+                      "将从 GitHub 下载 \(ByteCountFormatter.string(fromByteCount: o.asset.size, countStyle: .file))。"
+                      + "Freefall 会在安装前验证签名。",
+                      buttons: ["下载", "稍后", "发布说明"])
         switch a {
         case .alertFirstButtonReturn: download(o)
         case .alertThirdButtonReturn: if let u = o.notesURL { NSWorkspace.shared.open(u) }
-        default: break  // Later: stays in the menu as "Download Freefall X…"
+        default: break  // Later: stays in the menu as "下载 Freefall X…"
         }
     }
 
@@ -217,9 +219,9 @@ final class UpdateController: NSObject {
     }
 
     func askToRestart(_ o: UpdateCheck.Offer, _ s: UpdateInstaller.Staged) {
-        var info = "Freefall \(o.version) is downloaded and verified. Freefall quits and opens again."
+        var info = "已下载并验证 Freefall \(o.version)。Freefall 将退出并重新打开。"
         if let note = s.note { info += "\n\n" + note }
-        let a = alert("Ready. Restart and install?", info, buttons: ["Restart", "Later"], safeDefault: 1)
+        let a = alert("准备就绪。要重新启动并安装吗？", info, buttons: ["重新启动", "稍后"], safeDefault: 1)
         guard a == .alertFirstButtonReturn else { return }
         if case .waitForTask(let why) = UpdateCheck.installGate(taskRunning: taskRunning) {
             tell(why, releases: nil)
@@ -230,8 +232,8 @@ final class UpdateController: NSObject {
 
     func install(_ s: UpdateInstaller.Staged) {
         guard !appURL.path.contains("/AppTranslocation/") else {
-            return fail("macOS is running Freefall from a temporary copy. Move Freefall to Applications, open it "
-                        + "from there, then check again.", releases: nil)
+            return fail("macOS 正在运行 Freefall 的临时副本。请将 Freefall 移到「应用程序」文件夹，"
+                        + "从那里打开后再检查更新。", releases: nil)
         }
         phase = .installing
         state.session?.close()
@@ -269,9 +271,9 @@ final class UpdateController: NSObject {
 
     func askToRollback() {
         guard let old = installer.rollbackVersion else { return }
-        let a = alert("Go back to Freefall \(old)?",
-                      "Freefall \(current)'s brain did not start twice in a row. Going back restores the version you "
-                      + "had before the update.", buttons: ["Go back to \(old)", "Keep \(current)"], safeDefault: 1)
+        let a = alert("要恢复到 Freefall \(old) 吗？",
+                      "Freefall \(current) 的推理服务连续两次启动失败。恢复后将使用"
+                      + "更新前的版本。", buttons: ["恢复到 \(old)", "保留 \(current)"], safeDefault: 1)
         guard a == .alertFirstButtonReturn else { return }
         if case .waitForTask(let why) = UpdateCheck.installGate(taskRunning: taskRunning) { return tell(why, releases: nil) }
         state.session?.close()
@@ -288,14 +290,26 @@ final class UpdateController: NSObject {
     // MARK: - Words
 
     func fail(_ words: String, releases: URL?) {
-        if alert("Freefall could not update", words, buttons: releases == nil ? ["OK"] : ["OK", "View releases"])
+        let message: String
+        switch words {
+        case "The update is not signed by Freefall's update key, so it was refused.":
+            message = "更新未通过 Freefall 的签名验证，已拒绝安装。"
+        case "GitHub's answer was not readable. Try again later.":
+            message = "无法读取 GitHub 的响应，请稍后重试。"
+        case "The download stopped early. Try again.":
+            message = "下载提前中断，请重试。"
+        case "The update would go back to an older version, so it was refused.":
+            message = "更新版本低于当前版本，已拒绝安装。"
+        default: message = words
+        }
+        if alert("Freefall 更新失败", message, buttons: releases == nil ? ["好"] : ["好", "查看发布版本"])
             == .alertSecondButtonReturn, let releases {
             NSWorkspace.shared.open(releases)
         }
     }
 
     func tell(_ words: String, releases: URL?) {
-        if alert(words, "", buttons: releases == nil ? ["OK"] : ["OK", "View releases"]) == .alertSecondButtonReturn,
+        if alert(words, "", buttons: releases == nil ? ["好"] : ["好", "查看发布版本"]) == .alertSecondButtonReturn,
            let releases {
             NSWorkspace.shared.open(releases)
         }

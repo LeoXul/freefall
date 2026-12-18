@@ -160,13 +160,13 @@ public struct LocalSpeechModel: Equatable, Sendable, Identifiable {
 
     public static let all: [LocalSpeechModel] = [
         .init(id: "parakeet:v3", name: "Parakeet v3", size: "670 MB",
-              note: "Recommended. Accurate and quick, 25 European languages."),
+              note: "仅支持 25 种欧洲语言，不支持中文。"),
         .init(id: "canary:180m-flash", name: "Canary 180M Flash", size: "580 MB",
-              note: "Fastest, but misses more words. English, French, German or Spanish. Uses your Mac's language by default."),
+              note: "不支持中文。仅支持英、法、德、西班牙语，默认跟随系统。识别快，较易漏词。"),
         .init(id: "whisper:small", name: "Whisper Small", size: "250 MB",
-              note: "Smallest, 99 languages. About 2 s a sentence on an Intel Mac; weak on single words."),
+              note: "体积最小，支持包括中文在内的 99 种语言。Intel Mac 约每句 2 秒；对单个短词识别较弱。"),
         .init(id: "whisper:turbo", name: "Whisper Turbo", size: "1.1 GB",
-              note: "Accurate, 99 languages. Slow without a recent Mac: about 10 s a sentence on Intel. Uses up to 4 GB of memory."),
+              note: "支持中文等 99 种语言，识别准确。在较老机型上较慢（Intel 约每句 10 秒），最高占用 4 GB 内存。"),
     ]
 
     /// The saved choice, or nil (cloud) when it names no model here.
@@ -195,7 +195,7 @@ public enum SpeechModelState: Equatable, Sendable {
         case "progress":
             guard parts.count == 2, let p = Double(parts[1]) else { return nil }
             self = .downloading(min(1, max(0, p)))
-        case "error": self = .failed(parts.count == 2 ? parts[1] : "The speech model could not be installed.")
+        case "error": self = .failed(parts.count == 2 ? parts[1] : "语音模型未能安装。")
         default: return nil
         }
     }
@@ -208,7 +208,7 @@ public enum SpeechModelState: Equatable, Sendable {
         for line in output.reversed() where line.hasPrefix("error ") {
             if case .failed(let why)? = SpeechModelState(line: line), !why.isEmpty { return why }
         }
-        return "The speech model could not be removed."
+        return "语音模型未能移除。"
     }
 }
 
@@ -499,6 +499,18 @@ public enum AgentLabel: String, Codable, CaseIterable, Sendable {
     case paused = "Paused"
     case waiting = "Waiting for you"
     case idle = "Idle"
+
+    /// Localized label for UI display while keeping wire rawValue intact.
+    public var localizedTitle: String {
+        switch self {
+        case .listening: return "正在听取"
+        case .thinking: return "正在思考"
+        case .working: return "正在执行"
+        case .paused: return "已暂停"
+        case .waiting: return "等待你确认"
+        case .idle: return "空闲"
+        }
+    }
 }
 
 public struct LabelUpdated: Codable, Equatable, Sendable {

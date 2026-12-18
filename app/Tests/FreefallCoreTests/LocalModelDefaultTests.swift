@@ -15,11 +15,11 @@ import Testing
 
     @Test func onboardingNamesTheExactPullCommand() {
         let empty = BrainLaunch.localPullHint(model: "")
-        #expect(empty.contains("ollama pull qwen3-vl:4b-instruct once in Terminal (a 3.3 GB download)"))
-        #expect(empty.contains("Freefall never downloads it for you."))
+        #expect(empty.contains("在「终端」中运行一次 ollama pull qwen3-vl:4b-instruct（约需下载 3.3 GB）"))
+        #expect(empty.contains("Freefall 不会自动下载该模型。"))
         #expect(BrainLaunch.localPullHint(model: "qwen3-vl:4b-instruct") == empty)
         let other = BrainLaunch.localPullHint(model: " llava:13b ")
-        #expect(other.contains("ollama pull llava:13b once in Terminal."))
+        #expect(other.contains("在「终端」中运行一次 ollama pull llava:13b。"))
         #expect(!other.contains("GB"), "the size is known only for the default")
     }
 }

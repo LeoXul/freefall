@@ -234,22 +234,22 @@ public enum DrawColor {
     }
 }
 
-/// Words for the history list ("Drew a box \"Save\"").
+/// Words for the history list ("已绘制 a box \"Save\"").
 public enum DrawWords {
     public static func done(_ d: DrawSpec) -> String {
         let what: String
         switch d.shape {
-        case .box, .highlight: what = "Highlighted"
-        case .circle, .ellipse: what = "Circled"
-        case .line: what = "Drew a line"
-        case .arrow: what = "Drew an arrow"
-        case .stroke, .pen: what = "Drew"
-        case .marker: what = "Marked"
-        case .step: what = "Showed step \(d.step ?? 1)"
-        case .label, .text: what = "Labelled"
-        case .card: what = "Showed a note"
-        case .erase: return "Erased a drawing"
-        case .answer: return "Answered"
+        case .box, .highlight: what = "已高亮"
+        case .circle, .ellipse: what = "已圈出"
+        case .line: what = "已画线"
+        case .arrow: what = "已画箭头"
+        case .stroke, .pen: what = "已绘制"
+        case .marker: what = "已标记"
+        case .step: what = "已显示步骤 \(d.step ?? 1)"
+        case .label, .text: what = "已标注"
+        case .card: what = "已显示备注"
+        case .erase: return "已清除标注"
+        case .answer: return "已回复"
         }
         guard let t = d.text, !t.isEmpty, d.shape != .card else { return what }
         return "\(what) \"\(t.prefix(40))\""

@@ -14,6 +14,15 @@ public enum BrainLaunch {
         public let keyHint: String  // where to get a key, plain words
         /// Replays a fixed script without looking at the screen: dry run only.
         public var scripted: Bool { vendor == "fake" }
+        /// Localized label for UI display while keeping `name` stable for UserDefaults.
+        public var displayName: String {
+            switch name {
+            case "Local": return "本地 (Ollama)"
+            case ChatGPTPlan.providerName: return "ChatGPT 套餐"
+            case "Demo": return "演示模式 (Demo)"
+            default: return name
+            }
+        }
     }
 
     /// What a change of provider, model or key does to a running setup.
@@ -42,21 +51,21 @@ public enum BrainLaunch {
 
     public static let providers: [Provider] = [
         Provider(name: "OpenRouter", vendor: "openrouter", keyAccount: "OPENROUTER_API_KEY",
-                 defaultModel: "anthropic/claude-haiku-5.5", keyHint: "One key for many models: openrouter.ai/keys"),
+                 defaultModel: "anthropic/claude-haiku-5.5", keyHint: "获取密钥：openrouter.ai/keys"),
         Provider(name: "OpenAI", vendor: "openai", keyAccount: "OPENAI_API_KEY",
-                 defaultModel: "gpt-6-luna", keyHint: "platform.openai.com/api-keys"),
+                 defaultModel: "gpt-6-luna", keyHint: "获取地址：platform.openai.com/api-keys"),
         Provider(name: "Anthropic", vendor: "anthropic", keyAccount: "ANTHROPIC_API_KEY",
-                 defaultModel: "claude-haiku-5-5", keyHint: "console.anthropic.com/settings/keys"),
+                 defaultModel: "claude-haiku-5-5", keyHint: "获取地址：console.anthropic.com/settings/keys"),
         Provider(name: "Gemini", vendor: "gemini", keyAccount: "GEMINI_API_KEY",
-                 defaultModel: "gemini-3.1-flash-lite", keyHint: "aistudio.google.com/apikey"),
+                 defaultModel: "gemini-3.1-flash-lite", keyHint: "获取地址：aistudio.google.com/apikey"),
         Provider(name: "DeepSeek", vendor: "deepseek", keyAccount: "DEEPSEEK_API_KEY",
-                 defaultModel: "deepseek-flash", keyHint: "platform.deepseek.com/api_keys"),
+                 defaultModel: "deepseek-flash", keyHint: "获取地址：platform.deepseek.com/api_keys"),
         Provider(name: "Local", vendor: "ollama", keyAccount: nil,
-                 defaultModel: "qwen3-vl:4b-instruct", keyHint: "Runs on this Mac with Ollama, no key needed"),
+                 defaultModel: "qwen3-vl:4b-instruct", keyHint: "通过 Ollama 在本机运行，无需 API Key"),
         Provider(name: ChatGPTPlan.providerName, vendor: "chatgpt", keyAccount: nil,
-                 defaultModel: "default", keyHint: "Uses your own Codex CLI (codex login), no API key"),
+                 defaultModel: "default", keyHint: "使用本机已登录的 Codex CLI (codex login)，无需 API Key"),
         Provider(name: "Demo", vendor: "fake", keyAccount: nil,
-                 defaultModel: "demo", keyHint: "A scripted model for a first look: no key, no network"),
+                 defaultModel: "demo", keyHint: "用于初次体验的脚本演示模型：无需密钥，无需联网"),
     ]
 
     /// Every Keychain account the app can store (Settings > Models > API keys).
@@ -142,23 +151,21 @@ public enum BrainLaunch {
     /// What the app says when another program holds the port of the brain it
     /// would start. That program gets no session.
     public static func foreignListenerNote(url: String) -> String {
-        let place = localEndpoint(url).map { "port \($0.port)" } ?? "the brain's port"
-        return "A Freefall brain this app did not start is using \(place), so Freefall did not connect to it. "
-            + "Quit that brain, or to use a brain you started yourself, turn off Start the brain automatically "
-            + "in Settings > Brain."
+        let place = localEndpoint(url).map { "端口 \($0.port)" } ?? "推理服务端口"
+        return "一个并非由本应用启动的 Freefall 推理服务正占用\(place)，因此 Freefall 未连接至该服务。"
+            + "请退出该进程；如需使用自行启动的推理服务，请在「设置 > 模型」中关闭「自动启动推理服务」。"
     }
 
     /// The brain URL's port and the next `count` are all held by other programs.
     public static func portsTakenMessage(port: Int, count: Int) -> String {
-        "Port \(port) and the next \(count) are used by other programs (not a Freefall brain), so Freefall's brain "
-            + "could not start. Quit one of them (to see which: lsof -nP -iTCP:\(port) -sTCP:LISTEN), "
-            + "or set another port in Settings > Brain."
+        "端口 \(port) 及后续 \(count) 个端口均被其他程序（非 Freefall 推理服务）占用，导致 Freefall 推理服务无法启动。"
+            + "请退出相关程序（可用 lsof -nP -iTCP:\(port) -sTCP:LISTEN 查看），或在「设置 > 模型」中更改端口。"
     }
 
     /// What the app says when auto-start is on but the brain it started is
     /// not there to prove itself; it opens no session then.
-    public static let ownBrainMissingNote = "The brain Freefall started is not running, so Freefall did not connect. Retry, "
-        + "or to use a brain you started yourself, turn off Start the brain automatically in Settings > Brain."
+    public static let ownBrainMissingNote = "由 Freefall 启动的推理服务当前未运行，因此未建立连接。请重试；"
+        + "如需使用自行启动的推理服务，请在「设置 > 模型」中关闭「自动启动推理服务」。"
 
     /// Constant-time comparison of two proofs.
     public static func proofsMatch(_ a: String, _ b: String) -> Bool {
@@ -182,9 +189,9 @@ public enum BrainLaunch {
     /// in the app are not pushed to it.
     public static func externalBrainNote(brainURL: String, provider name: String, keySaved: Bool) -> String {
         let p = provider(named: name)
-        var note = "Using the brain already running at \(brainURL)."
+        var note = "正在使用已运行在 \(brainURL) 的推理服务。"
         if let account = p.keyAccount, keySaved {
-            note += " Your \(p.name) key is saved in Freefall, but this brain was started outside the app and uses its own environment (\(account))."
+            note += "你的 \(p.displayName) 密钥已保存在 Freefall 中，但该推理服务是在应用外部启动的，将使用其自身环境变量（\(account)）。"
         }
         return note
     }
@@ -282,9 +289,8 @@ public enum BrainLaunch {
         let m = model.trimmingCharacters(in: .whitespacesAndNewlines)
         let local = provider(named: "Local")
         let name = m.isEmpty ? local.defaultModel : m
-        let size = name == local.defaultModel ? " (a 3.3 GB download)" : ""
-        return "Ollama on this Mac. No key, no cloud. Install Ollama, then run ollama pull \(name) once in "
-            + "Terminal\(size). Freefall never downloads it for you."
+        let size = name == local.defaultModel ? "（约需下载 3.3 GB）" : ""
+        return "使用本机 Ollama 运行，无需 API Key，不经云端。请先安装 Ollama，然后在「终端」中运行一次 ollama pull \(name)\(size)。Freefall 不会自动下载该模型。"
     }
 
     /// "OpenRouter" + "google/gemini-3.1-flash-lite" -> "openrouter:google/gemini-3.1-flash-lite".
@@ -372,11 +378,12 @@ public enum BrainLaunch {
         public static let localSTT = "whisper-local"
         public static let localURL = "http://127.0.0.1:8178/v1"
 
-        /// Shown in Settings > Voice; English names, codes as Whisper takes them.
+        /// Shown in Settings > Voice; localized names, codes as Whisper takes them.
         public static let languages: [(code: String, name: String)] = [
-            ("", "Detect automatically"), ("en", "English"), ("es", "Spanish"), ("fr", "French"),
-            ("de", "German"), ("pt", "Portuguese (Brazil)"), ("ar", "Arabic"), ("hi", "Hindi"),
-            ("zh", "Chinese"), ("ja", "Japanese"), ("ko", "Korean"), ("ru", "Russian"),
+            ("", "自动检测"), ("zh", "中文"), ("en", "英语 (English)"), ("ja", "日语 (日本語)"),
+            ("ko", "韩语 (한국어)"), ("es", "西班牙语 (Español)"), ("fr", "法语 (Français)"),
+            ("de", "德语 (Deutsch)"), ("pt", "葡萄牙语（巴西）"), ("ar", "阿拉伯语"),
+            ("hi", "印地语"), ("ru", "俄语"),
         ]
 
         /// Extra `serve` arguments. Only known codes pass, so a stored value
@@ -447,7 +454,7 @@ public enum BrainLaunch {
     }
 
     public static let notInstalledMessage =
-        "Freefall could not find its brain. In the Freefall folder, run: make app"
+        "Freefall 未找到推理服务。请在 Freefall 目录中运行：make app"
 
     /// Turn the tail of the brain's log into one plain sentence. `bundled`:
     /// the brain shipped inside the app, so the fix is a fresh download, not
@@ -456,24 +463,24 @@ public enum BrainLaunch {
         let t = logTail
         if bundled && (t.contains("No module named") || t.contains("ModuleNotFoundError")
             || t.contains("Library not loaded") || t.contains("code signature")) {
-            return "Freefall's built-in brain is damaged. Download Freefall again and replace the app."
+            return "Freefall 内置的推理服务已损坏。请重新下载并替换 Freefall 应用。"
         }
         if t.contains("No module named") || t.contains("ModuleNotFoundError") {
-            return "The brain's Python setup is incomplete. In the Freefall folder, run: make app"
+            return "推理服务的 Python 环境不完整。请在 Freefall 目录中运行：make app"
         }
         if t.contains("already in use") || t.contains("Address already in use") || t.contains("Errno 48") {
-            return "Port \(port) is taken by another program. Quit it, or change the brain URL in Settings."
+            return "端口 \(port) 已被其他程序占用。请退出该程序，或在「设置」中更改推理服务地址。"
         }
         if t.contains("must be private") {
-            return "The folder ~/.freefall is shared with other users. Run: chmod 700 ~/.freefall"
+            return "目录 ~/.freefall 对其他用户可见。请运行：chmod 700 ~/.freefall"
         }
         if t.contains("requires a different Python") || t.contains("SyntaxError") {
-            return "The brain needs Python 3.11 or newer. Run: make app"
+            return "推理服务需要 Python 3.11 或更高版本。请运行：make app"
         }
         let last = t.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.last { !$0.isEmpty }
         if let last, !last.isEmpty {
-            return "The brain stopped: \(last.prefix(160))"
+            return "推理服务已停止：\(last.prefix(160))"
         }
-        return "The brain did not start. See ~/Library/Logs/Freefall/brain.log"
+        return "推理服务未能启动。请查看 ~/Library/Logs/Freefall/brain.log"
     }
 }

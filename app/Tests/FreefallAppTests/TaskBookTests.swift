@@ -50,7 +50,7 @@ private func step(_ id: String, _ line: String) -> Step {
 @Test func olderHistoryFilesStillLoad() throws {
     let json = """
     [{"id":"2","title":"open Google Chrome","state":"done","started":700000000,"ended":700000010,"mode":"background","notes":[],
-      "steps":[{"id":"c_000000000001","line":"press cmd+space","text":"Pressed cmd+space","status":"done","ok":true,"via":"pid-events"}]}]
+      "steps":[{"id":"c_000000000001","line":"press cmd+space","text":"已按下 cmd+space","status":"done","ok":true,"via":"pid-events"}]}]
     """
     let tasks = try JSONDecoder().decode([TaskRecord].self, from: Data(json.utf8))
     #expect(tasks.count == 1 && tasks[0].id == "2" && tasks[0].run == nil && tasks[0].steps.count == 1)

@@ -51,9 +51,9 @@ struct CompanionRecoveryTests {
         #expect(state.reconnectAttempt == 0)
         // The companion says it plainly and within its limit; the card has the reason.
         #expect(state.overlay.model.state == .error)
-        #expect(state.overlay.model.labelText == "Can't reach the brain")
+        #expect(state.overlay.model.labelText == "无法连接推理服务")
         #expect(state.answerIsProblem)
-        #expect(state.answer?.contains("after 5 tries") == true)
+        #expect(state.answer?.contains("尝试 5 次后") == true)
         #expect(state.answer?.contains("The brain could not start.") == true)
     }
 
@@ -64,23 +64,23 @@ struct CompanionRecoveryTests {
         state.status = .connected
         s.events.disconnected("The network connection was lost.")
         #expect(state.reconnectAttempt == 1)
-        #expect(state.overlay.model.labelText == "Lost the brain. Reconnecting")
+        #expect(state.overlay.model.labelText == "与推理服务断开，正在重连")
         #expect(state.answer?.contains("The network connection was lost.") == true)
 
         let back = session(state)  // the retry's session opens
         back.events.connected(SessionCreated(session: "s2"))
         #expect(state.status == .connected && state.reconnectAttempt == 0)
-        #expect(state.overlay.model.state == .done && state.overlay.model.labelText == "Back online")
-        #expect(state.answerIsProblem && state.answer?.contains("connected to the brain again") == true)
+        #expect(state.overlay.model.state == .done && state.overlay.model.labelText == "已重新连接")
+        #expect(state.answerIsProblem && state.answer?.contains("已重新连接到推理服务") == true)
     }
 
     @Test func aSessionRefusedBeforeItOpenedDoesNotLoop() {
         let (state, starts, _) = app()
         let s = session(state)
         state.status = .connecting  // never connected
-        s.events.disconnected("Drive requires Input Monitoring")
+        s.events.disconnected("直接控制需要「输入监控」权限")
         #expect(starts() == 0 && state.reconnectAttempt == 0)
-        #expect(state.status == .unreachable("Drive requires Input Monitoring"))
+        #expect(state.status == .unreachable("直接控制需要「输入监控」权限"))
     }
 
     @Test func aSessionClosedOnPurposeDoesNotRecover() {
@@ -99,7 +99,7 @@ struct CompanionRecoveryTests {
         #expect(!state.answerIsProblem)
         let message = "Task failed: ProviderError: HTTP 429 from api.example.com: rate limit reached for requests per minute"
         s.handle(try Envelope(type: EventType.error, ts: 0, data: JSONValue.from(ErrorEvent(code: "task", message: message))))
-        #expect(state.answer == message + ". Wait a minute or pick another model." && state.answerIsProblem)
+        #expect(state.answer == message + "。请稍等片刻或切换其他模型。" && state.answerIsProblem)
         // A short error is all on the companion: the answer stays.
         state.showAnswer("The invoice total is 120 EUR.")
         s.handle(try Envelope(type: EventType.error, ts: 0, data: JSONValue.from(ErrorEvent(code: "audio_empty", message: "No audio: hold the talk keys"))))

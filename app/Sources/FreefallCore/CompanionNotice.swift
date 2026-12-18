@@ -38,53 +38,81 @@ public struct CompanionNotice: Equatable, Sendable {
     /// A plain line for an `error` event. Short messages pass as they are;
     /// long ones get a plain summary by code, and the card keeps the message.
     public static func error(code: String, message: String) -> CompanionNotice {
-        let msg = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let raw = message.trimmingCharacters(in: .whitespacesAndNewlines)
+        let msg = ["audio", "audio_empty", "audio_busy"].contains(code) ? speechMessage(raw) : raw
         if msg.count <= limit, !msg.isEmpty { return CompanionNotice(short: msg, full: withNextStep(msg, code: code)) }
         let lower = msg.lowercased()
         let short: String
         switch code {
         case "timeout":
-            short = "Took too long, so I stopped"
+            short = "耗时过长，已停止"
         case "stuck":
-            short = "Stuck on the same step, so I stopped"
+            short = "卡在同一步骤，已停止"
         case "max_turns":
-            short = "Ran out of steps before finishing"
+            short = "已达最大步数，未能完成"
         case "unverified":
-            short = "Done, but I could not confirm it"
+            short = "已执行，但无法确认结果"
         case "instant":
-            short = "That command did not run"
+            short = "该快捷指令未能运行"
         case "insert":
-            short = "Insert did not run"
+            short = "未能插入文本"
         case "agent_acting":
-            short = "Another agent is acting"
+            short = "另一个智能体正在操作"
         case "acting_lock":
-            short = "Cannot create the acting lock"
+            short = "无法创建操作锁"
         case "audio", "audio_busy", "audio_empty":
-            short = "I could not hear that"
+            short = "刚才没听清"
         case "capture_start":
-            short = "Screen capture stopped"
+            short = "屏幕录制已停止"
         default:
-            short = modelProblem(lower)?.short ?? "That did not work"
+            short = modelProblem(lower)?.short ?? "操作未能完成"
         }
         return CompanionNotice(short: short, full: withNextStep(msg.isEmpty ? short : msg, code: code))
     }
 
-    /// The next step for each model failure, in the words the brain uses
-    /// (providers/base.py `next_step`).
-    static let keyStep = "Re-enter the key in Settings > Models."
-    static let quotaStep = "Wait a minute or pick another model."
-    static let slowStep = "Try again, or pick a faster model."
-    static let networkStep = "Check your connection or proxy, then try again."
+    // Translate known speech notices without changing the event or a provider's own diagnostics.
+    private static func speechMessage(_ message: String) -> String {
+        switch message {
+        case "No speech heard": return "没有听到说话声"
+        case "Still transcribing, try again": return "仍在转写，请稍后重试"
+        case "No audio: hold the talk keys": return "没有收到录音，请按住说话快捷键"
+        case "Speech recognized. Task did not start.": return "已识别语音，但任务未启动"
+        case "Heard stop. Could not stop the task.": return "听到了停止指令，但未能停止任务"
+        case "Pick a speech model in Settings > Voice.", "Voice is off. See Settings.":
+            return "请在「设置」>「语音」中选择语音模型"
+        case "Speech model not ready. See Settings.": return "语音模型尚未就绪，请检查语音设置"
+        case "No local Whisper server. See Settings.": return "未连接本机 Whisper 服务，请检查语音设置"
+        case "Local Whisper answer unreadable.": return "无法读取本机 Whisper 的响应"
+        case "Over 120 s. Say it in parts.": return "录音超过 120 秒，请分段说"
+        default:
+            if message.hasPrefix("No "), message.hasSuffix(" speech. See Settings.") || message.hasSuffix("speech key. See Settings.") {
+                return "缺少语音识别密钥，请前往「设置」>「模型」"
+            }
+            if message.hasPrefix("Too long ("), message.hasSuffix(" s). Say it in parts.") {
+                return "录音过长，请分段说"
+            }
+            if message.hasPrefix("Local Whisper "), let status = message.range(of: "(HTTP ") {
+                let problem = message.contains("redirected") ? "返回重定向" : "出错"
+                return "本机 Whisper \(problem) \(message[status.lowerBound...])"
+            }
+            return message
+        }
+    }
+
+    static let keyStep = "请在「设置 > 模型」中重新输入 API Key。"
+    static let quotaStep = "请稍等片刻或切换其他模型。"
+    static let slowStep = "请重试，或换用更快的模型。"
+    static let networkStep = "请检查网络连接或代理设置后重试。"
 
     static func modelProblem(_ lower: String) -> (short: String, step: String)? {
         if lower.contains("401") || lower.contains("403") || lower.contains("api key") || lower.contains("unauthorized") {
-            return ("The model refused the key", keyStep)
+            return ("模型拒绝了 API Key", keyStep)
         } else if lower.contains("429") || lower.contains("quota") || lower.contains("rate limit") {
-            return ("The model is busy or out of quota", quotaStep)
+            return ("模型繁忙或额度已用尽", quotaStep)
         } else if lower.contains("timed out") || lower.contains("took longer") || lower.contains("timeout") {
-            return ("The model took too long", slowStep)
+            return ("模型响应超时", slowStep)
         } else if lower.contains("connect") || lower.contains("network") || lower.contains("offline") {
-            return ("Could not reach the model", networkStep)
+            return ("无法连接到模型", networkStep)
         }
         return nil
     }
@@ -98,7 +126,7 @@ public struct CompanionNotice: Equatable, Sendable {
         let known = [keyStep, quotaStep, slowStep, networkStep, "Re-enter the key", "Wait a minute",
                      "Try again in a minute", "Check your connection"]
         if known.contains(where: { full.contains($0) }) { return full }
-        return full + (full.hasSuffix(".") ? " " : ". ") + step
+        return full + (full.hasSuffix(".") || full.hasSuffix("。") ? " " : "。") + step
     }
 
     // MARK: - The connection to the brain
@@ -107,23 +135,23 @@ public struct CompanionNotice: Equatable, Sendable {
     public static func reconnecting(reason: String, attempt: Int, of total: Int) -> CompanionNotice {
         let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         return CompanionNotice(
-            short: "Lost the brain. Reconnecting",
-            full: "Freefall lost its connection to the brain" + (why.isEmpty ? "" : " (\(why))")
-                + ". It is reconnecting by itself (try \(attempt) of \(total)). Nothing runs until it is back.")
+            short: "与推理服务断开，正在重连",
+            full: "Freefall 与推理服务的连接已断开" + (why.isEmpty ? "" : "（\(why)）")
+                + "，正在自动重连（第 \(attempt)/\(total) 次）。恢复连接前不会执行任何操作。")
     }
 
     /// Back after a lost connection.
     public static let reconnected = CompanionNotice(
-        short: "Back online",
-        full: "Freefall is connected to the brain again. A task that was running when the connection dropped was stopped; ask again to run it.")
+        short: "已重新连接",
+        full: "Freefall 已重新连接到推理服务。断线时正在运行的任务已停止，请重新发起请求。")
 
     /// Every try failed: the user decides what next.
     public static func gaveUp(reason: String, tries: Int) -> CompanionNotice {
         let why = reason.trimmingCharacters(in: .whitespacesAndNewlines)
         return CompanionNotice(
-            short: "Can't reach the brain",
-            full: "Freefall could not reach the brain after \(tries) tries" + (why.isEmpty ? "" : " (\(why))")
-                + ". Check Settings > Brain, or ask again to try once more.")
+            short: "无法连接推理服务",
+            full: "Freefall 尝试 \(tries) 次后仍无法连接到推理服务" + (why.isEmpty ? "" : "（\(why)）")
+                + "。请检查「设置 > 模型 > 推理服务」，或再次提问以重新尝试。")
     }
 
     // MARK: - Live
@@ -136,23 +164,23 @@ public struct CompanionNotice: Equatable, Sendable {
     /// first, because the bubble cuts long text. For a setting it never says
     /// the voice stays here: a brain someone else started can ignore it.
     public static func liveRefused(model: LocalSpeechModel?, whisperServer: Bool) -> CompanionNotice {
-        let why = " Live streams your voice to its model."
+        let why = "实时对话会将你的语音流式发送至对应模型。"
         if let model {
             return CompanionNotice(
-                short: "\(model.name) is picked: Live is off",
+                short: "已选 \(model.name)：实时对话已关闭",
                 full: (whisperServer
-                    ? "To use Live, in Settings > Voice choose Cloud for Speech recognition and turn off Voice stays on this Mac."
-                    : "To use Live, choose Cloud instead of \(model.name) in Settings > Voice > Speech recognition.") + why)
+                    ? "如需使用实时对话，请在「设置 > 语音」中将语音识别切换为「云端」，并关闭「语音保留在本机」。"
+                    : "如需使用实时对话，请在「设置 > 语音 > 语音识别」中选择「云端」而非 \(model.name)。") + why)
         }
         if whisperServer {
             return CompanionNotice(
-                short: "Voice stays on this Mac: Live is off",
-                full: "To use Live, turn off Voice stays on this Mac in Settings > Voice." + why)
+                short: "语音保留在本机：实时对话已关闭",
+                full: "如需使用实时对话，请在「设置 > 语音」中关闭「语音保留在本机」。" + why)
         }
         return CompanionNotice(
-            short: "The brain keeps voice local: Live is off",
-            full: "To use Live, start the brain with a cloud --stt, or set stt in ~/.config/freefall/config.toml. "
-                + "If you just changed Settings > Voice, try again in a moment.")
+            short: "推理服务限制语音在本地：实时对话已关闭",
+            full: "如需使用实时对话，请使用云端 --stt 启动推理服务，或在 ~/.config/freefall/config.toml 中设置 stt。"
+                + "如果你刚更改过「设置 > 语音」，请稍后再试。")
     }
 }
 
